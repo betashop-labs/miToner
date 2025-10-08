@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TONERS 🥪 | Pedido de Sándwiches</title>
+
+
+    <link rel="stylesheet" href="estilosPrincipal.css">
+</head>
+<body class="bg-background-light font-sans min-h-screen p-4 sm:p-8">
+
+    <!-- Contenedor Principal -->
+    <div class="container">
+        <header class="header">
+            <h1 class="text-4xl sm:text-5xl font-extrabold text-primary mb-2">
+                TONERS 🥪
+            </h1>
+            <p class="text-xl text-gray-600">Elige tus sándwiches y la cantidad.</p>
+        </header>
+
+        <!-- Layout Responsive: Dos Columnas en Desktop, Apiladas en Mobile -->
+        <main class="main-content">
+
+            <!-- Columna 1: Menú de Pedido -->
+            <section id="menu-section" class="card menu-section">
+                <h2>Menú de TONERS</h2>
+                <form id="order-form" class="space-y-4">
+                    <!-- Aquí se renderizarán los items del menú con JavaScript -->
+                </form>
+
+                <div class="mt-8">
+                    <!-- Botón "Agregar al Carrito" con color secundario rojo -->
+                    <button id="add-to-cart-btn" class="btn btn-secondary">
+                        ➕ Agregar al Carrito
+                    </button>
+                </div>
+            </section>
+
+            <!-- Columna 2: Carrito de Compras -->
+            <section class="card cart-section">
+                <div>
+                    <h2>Tu Carrito (Pedido Actual)</h2>
+                    <div id="cart-list" class="space-y-3 min-h-[100px]">
+                        <!-- Aquí se renderizarán los items del carrito con JavaScript -->
+                    </div>
+                </div>
+
+                <!-- Resumen y Botón de Pago -->
+                <div class="pt-6 border-t border-gray-200">
+                    <div class="total-summary">
+                        <span>Total a Pagar:</span>
+                        <!-- Total en color principal rojo -->
+                        <span id="cart-total">$0.00</span>
+                    </div>
+                    <!-- Botón "Pagar Pedido" con color principal rojo -->
+                    <button id="checkout-btn" class="btn btn-primary" disabled>
+                        💳 Pagar Pedido
+                    </button>
+                    <!-- Contenedor para mensajes (simulación de alert/confirm) -->
+                    <div id="message-container" class="hidden" role="alert"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        // Definición de los sándwiches (TONERS) y sus precios
+        const TONERS_MENU = [
+            { id: 'jQ', name: 'Jamón y Queso', price: 150.00 },
+            { id: 'sQ', name: 'Salame y Queso', price: 170.00 },
+            { id: 'jCQ', name: 'Jamón Crudo y Queso', price: 220.00 },
+            { id: 'pQ', name: 'Primavera y Queso', price: 180.00 },
+        ];
+
+        let cart = []; // El estado principal del carrito
+        const STORAGE_KEY = 'toners_cart_state';
+
+        // --- REFERENCIAS DEL DOM ---
+        const orderForm = document.getElementById('order-form');
+        const cartList = document.getElementById('cart-list');
+        const cartTotalSpan = document.getElementById('cart-total');
+        const checkoutBtn = document.getElementById('checkout-btn');
+        const messageContainer = document.getElementById('message-container');
+
+        // --- UTILIDADES ---
+
+        /** Muestra un mensaje temporal en la interfaz (reemplazo de alert) */
+        function showMessage(text, isError = false) {
+            messageContainer.textContent = text;
+            // Se usan clases específicas definidas en el CSS Vanilla para color
+            messageContainer.classList.remove('hidden', 'bg-red-100', 'text-red-800', 'bg-yellow-100', 'text-yellow-800');
+            messageContainer.classList.add(isError ? 'bg-red-100' : 'bg-yellow-100', isError ? 'text-red-800' : 'text-yellow-800');
+
+            // Ocultar después de 4 segundos
+            setTimeout(() => {
+                messageContainer.classList.add('hidden');
+            }, 4000);
+        }
+
+        /** Carga el estado del carrito desde localStorage. */
+        function loadCartFromStorage() {
+            try {
+                const storedCart = localStorage.getItem(STORAGE_KEY);
+                if (storedCart) {
+                    cart = JSON.parse(storedCart);
+                }
+            } catch (error) {
+                console.error("Error cargando carrito de localStorage:", error);
+            }
+        }
+
+        /** Guarda el estado del carrito en localStorage. */
+        function saveCartToStorage() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(cart));
+        }
+
+        // --- FUNCIONES CRUD Y RENDERIZADO ---
+
+        /** * CREATE/UPDATE: Agrega o actualiza un ítem en el carrito.
+         * @param {string} id - ID del sándwich (e.g., 'jQ').
+         * @param {number} quantity - Cantidad a añadir.
+         */
+        function addToCart(id, quantity) {
+            if (quantity <= 0) return;
+
+            const menuItem = TONERS_MENU.find(item => item.id === id);
+            if (!menuItem) return;
+
+            // Busca el índice del ítem en el carrito
+            const existingIndex = cart.findIndex(item => item.id === id);
+
+            if (existingIndex > -1) {
+                // UPDATE: Si existe, suma la nueva cantidad
+                cart[existingIndex].quantity += quantity;
+                // Previene cantidades negativas si la lógica de entrada lo permitiera (solo por seguridad)
+                if (cart[existingIndex].quantity < 0) cart[existingIndex].quantity = 0;
+                if (cart[existingIndex].quantity === 0) {
+                     // Si la cantidad llega a 0, mejor eliminarlo
+                    removeFromCart(id, { skipRender: true });
+                }
+            } else {
+                // CREATE: Si no existe, lo agrega como nuevo
+                const newItem = {
+                    id: menuItem.id,
+                    name: menuItem.name,
+                    price: menuItem.price,
+                    quantity: quantity
+                };
+                cart.push(newItem);
+            }
+
+            // Solo renderiza si hay cambios reales
+            renderCart();
+            showMessage(`Se agregaron ${quantity} x ${menuItem.name} al carrito.`);
+        }
+
+        /** * DELETE: Elimina completamente un ítem del carrito.
+         * @param {string} id - ID del sándwich a eliminar.
+         */
+        function removeFromCart(id, options = {}) {
+            const initialLength = cart.length;
+            cart = cart.filter(item => item.id !== id);
+
+            if (cart.length < initialLength) {
+                if (!options.skipRender) {
+                    renderCart();
+                    showMessage('TONER eliminado del carrito.', true);
+                }
+            }
+        }
+
+        /** * READ: Renderiza la lista completa del menú de pedidos.
+         */
+        function renderMenu() {
+            orderForm.innerHTML = TONERS_MENU.map(item => `
+                <div class="order-form-item">
+                    <label for="input-${item.id}">
+                        ${item.name} <span>($${item.price.toFixed(2)})</span>
+                    </label>
+                    <div class="flex items-center space-x-2">
+                        <input type="number" id="input-${item.id}"
+                              data-id="${item.id}"
+                              name="${item.name}"
+                              min="0"
+                              value="0">
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        /** * READ: Renderiza la lista completa del carrito y calcula el total.
+         */
+        function renderCart() {
+            cartList.innerHTML = '';
+            let total = 0;
+
+            if (cart.length === 0) {
+                cartList.innerHTML = '<p>El carrito está vacío. ¡Haz tu pedido!</p>';
+                checkoutBtn.disabled = true;
+                cartTotalSpan.textContent = '$0.00';
+                saveCartToStorage();
+                return;
+            }
+
+            cart.forEach(item => {
+                const subtotal = item.quantity * item.price;
+                total += subtotal;
+
+                const itemHtml = `
+                    <div class="cart-item">
+                        <span>
+                            <span class="font-semibold">${item.quantity}x</span> ${item.name}
+                        </span>
+                        <div class="flex items-center space-x-3">
+                            <span class="font-bold">$${subtotal.toFixed(2)}</span>
+                            <button data-id="${item.id}" class="remove-item-btn">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 pointer-events-none" viewBox="0 0 20 20" fill="currentColor">
+                                    <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 9a1 1 0 011-1h4a1 1 0 110 2H8a1 1 0 01-1-1zm2 3a1 1 0 011-1h2a1 1 0 110 2h-2a1 1 0 01-1-1z" clip-rule="evenodd" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                `;
+                cartList.innerHTML += itemHtml;
+            });
+
+            cartTotalSpan.textContent = `$${total.toFixed(2)}`;
+            checkoutBtn.disabled = false;
+            saveCartToStorage();
+        }
+
+        // --- MANEJO DE EVENTOS ---
+
+        // Evento para agregar ítems al carrito (CREATE/UPDATE)
+        document.getElementById('add-to-cart-btn').addEventListener('click', (e) => {
+            e.preventDefault();
+            let itemsAdded = false;
+
+            // Recorre todos los inputs de cantidad
+            const inputs = orderForm.querySelectorAll('input[type="number"]');
+            inputs.forEach(input => {
+                const id = input.dataset.id;
+                const quantity = parseInt(input.value);
+
+                if (quantity > 0) {
+                    addToCart(id, quantity);
+                    input.value = 0; // Resetea el input después de agregar
+                    itemsAdded = true;
+                }
+            });
+
+            if (!itemsAdded) {
+                showMessage('Por favor, selecciona una cantidad mayor a 0 para agregar.', true);
+            }
+        });
+
+        // Evento para eliminar ítems del carrito (DELETE)
+        cartList.addEventListener('click', (e) => {
+            if (e.target.closest('.remove-item-btn')) {
+                const button = e.target.closest('.remove-item-btn');
+                const id = button.dataset.id;
+                removeFromCart(id);
+            }
+        });
+
+        // Evento para el botón de pago
+        checkoutBtn.addEventListener('click', () => {
+            if (cart.length > 0) {
+                const finalTotal = cartTotalSpan.textContent;
+                showMessage(`¡Pedido pagado! Gracias. Total: ${finalTotal}.`, false);
+
+                // Limpia el estado
+                cart = [];
+                renderCart();
+            }
+        });
+
+        // --- INICIALIZACIÓN ---
+
+        function initApp() {
+            loadCartFromStorage(); // Carga el carrito guardado
+            renderMenu();         // Dibuja la lista de sándwiches
+            renderCart();         // Dibuja el carrito
+        }
+
+        // Se inicia la aplicación cuando el script se carga
+        initApp();
+    </script>
+</body>
+</html>
